@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Private page</title>
+<style>
+  :root { color-scheme: dark; --ink: #e6edf5; --ink2: #93a2b5; --axis: #3c4a5a; --amber: #ffc22e; --bad: #ff7a70; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font: 340 15px/1.4 Bahnschrift, "DIN Alternate", "Roboto Condensed", sans-serif-condensed, "Arial Narrow", system-ui, sans-serif; font-stretch: 87.5%; background: #000; color: var(--ink); display: grid; place-items: center; }
+  form { border: 1px solid var(--axis); width: min(340px, 90vw); }
+  h1 { font-size: 15px; font-weight: 600; margin: 0; padding: 9px 16px; background: #141b24; border-bottom: 1px solid var(--axis); }
+  p { margin: 16px 16px 10px; color: var(--ink2); }
+  input, button { font: inherit; font-stretch: inherit; display: block; width: calc(100% - 32px); margin: 0 16px 10px; padding: 9px 11px; }
+  input { border: 1px solid var(--axis); background: #000; color: var(--amber); }
+  button { border: 0; background: var(--amber); color: #000; cursor: pointer; font-weight: 700; }
+  button:disabled { opacity: 0.6; cursor: default; }
+  :focus-visible { outline: 2px solid #6db3ff; outline-offset: 1px; }
+  #msg { min-height: 20px; margin: 0 16px 14px; color: var(--bad); }
+</style>
+</head>
+<body>
+<form id="f" autocomplete="off">
+  <h1>Private page</h1>
+  <p>Enter the passphrase to continue.</p>
+  <input id="p" type="password" placeholder="Passphrase" aria-label="Passphrase" autofocus required>
+  <button id="b" type="submit">Unlock</button>
+  <div id="msg" role="alert"></div>
+</form>
+<script>
+const ITERATIONS = 600000;
+const form = document.getElementById("f"), msg = document.getElementById("msg"), btn = document.getElementById("b");
+form.addEventListener("submit", async e => {
+  e.preventDefault();
+  msg.textContent = ""; btn.disabled = true; btn.textContent = "Unlocking…";
+  try {
+    const res = await fetch("payload.bin", { cache: "no-store" });
+    if (!res.ok) throw new Error("load");
+    const buf = new Uint8Array(await res.arrayBuffer());
+    const salt = buf.slice(0, 16), iv = buf.slice(16, 28), data = buf.slice(28);
+    const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(document.getElementById("p").value), "PBKDF2", false, ["deriveKey"]);
+    const key = await crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: ITERATIONS, hash: "SHA-512" }, material, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+    let plain;
+    try { plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, data); }
+    catch { throw new Error("wrong"); }
+    const page = await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+    document.open(); document.write(page); document.close();
+  } catch (err) {
+    msg.textContent = err.message === "wrong" ? "That passphrase is not correct." : "The page could not be loaded. Try again.";
+    btn.disabled = false; btn.textContent = "Unlock";
+  }
+});
+</script>
+</body>
+</html>
